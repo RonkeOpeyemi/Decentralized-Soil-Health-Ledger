@@ -1,4 +1,4 @@
-🔒 Immutable soil fertility tracking with blockchain technology
+Immutable soil fertility tracking with blockchain technology
 
 ## 📋 Overview
 
@@ -12,6 +12,7 @@ The Decentralized Soil Health Ledger is a Clarity smart contract that creates an
 - 🌿 **Organic Certification**: Verify and track organic farming certifications
 - 👨‍🌾 **Farmer Profiles**: Track reputation scores and farming statistics
 - 🔄 **Plot Ownership Transfer**: Secure transfer of plot ownership between farmers
+- 💸 **Token Transfers**: Transfer SHT tokens between accounts
 
 ## 🚀 Quick Start
 
@@ -53,6 +54,10 @@ clarinet deploy
 
 ### Check Token Balance
 ```clarity
+### Transfer Tokens
+```clarity
+(contract-call? .soil-health-ledger transfer-tokens amount recipient)
+```
 (contract-call? .soil-health-ledger get-token-balance farmer-address)
 ```
 
@@ -97,6 +102,7 @@ This system promotes:
 
 ## 📖 API Reference
 
+- `transfer-tokens` - Transfer SHT tokens to another account
 ### Public Functions
 - `register-plot` - Register new agricultural plot
 - `record-soil-data` - Submit soil health readings
@@ -127,6 +133,19 @@ MIT License
 1. Fork the repository
 2. Create feature branch
 3. Submit pull request
+## 🆕 New Features
+
+### Token Transfer
+
+The contract now supports transferring SHT tokens between principals, enhancing token liquidity and user engagement.
+
+- **Function**: `transfer-tokens`
+- **Parameters**: amount (uint), to (principal)
+- **Usage**: Allows users to send tokens earned from soil health activities to other users.
+
+```clarity
+(contract-call? .soil-health-ledger transfer-tokens amount recipient)
+```
 
 ---
 *Building sustainable agriculture through blockchain technology* 🌾

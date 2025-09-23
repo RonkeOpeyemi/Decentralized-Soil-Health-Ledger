@@ -65,6 +65,11 @@
   }
 )
 
+(define-map farmer-plots
+  { farmer: principal }
+  { plot-ids: (list 100 uint) }
+)
+
 (define-public (register-plot (latitude int) (longitude int) (size-hectares uint))
   (let 
     (
@@ -106,13 +111,79 @@
         }
       )
     )
+    (let ((current-plots (get plot-ids (default-to { plot-ids: (list) } (map-get? farmer-plots { farmer: caller })))))
+      (asserts! (< (len current-plots) u100) ERR-INVALID-DATA)
+      (map-set farmer-plots { farmer: caller } { plot-ids: (unwrap! (as-max-len? (append current-plots plot-id) u100) ERR-INVALID-DATA) })
+    )
     
     (try! (ft-mint? soil-health-token u100 caller))
     (ok plot-id)
   )
 )
 
-(define-public (record-soil-data 
+(define-public (bulk-register-plots (plot-data (list 10 { latitude: int, longitude: int, size-hectares: uint })))
+  (let
+    (
+      (caller tx-sender)
+      (current-total (var-get total-plots))
+      (new-total (+ current-total (len plot-data)))
+    )
+    (asserts! (> (len plot-data) u0) ERR-INVALID-DATA)
+    (asserts! (<= (len plot-data) u10) ERR-INVALID-DATA)
+    (var-set total-plots new-total)
+    (ok (get plot-ids (fold bulk-register-helper plot-data { caller: caller, plot-ids: (list), current-id: current-total })))
+  )
+)
+
+(define-private (bulk-register-helper (data { latitude: int, longitude: int, size-hectares: uint }) (acc { caller: principal, plot-ids: (list 10 uint), current-id: uint }))
+  (let
+    (
+      (plot-id (+ (get current-id acc) u1))
+      (caller (get caller acc))
+    )
+    (asserts! (> (get size-hectares data) u0) ERR-INVALID-DATA)
+    (map-set plots
+      { plot-id: plot-id }
+      {
+        owner: caller,
+        latitude: (get latitude data),
+        longitude: (get longitude data),
+        size-hectares: (get size-hectares data),
+        registration-block: stacks-block-height,
+        verified-organic: false
+      }
+    )
+    (map-set plot-reading-count { plot-id: plot-id } { count: u0 })
+    (match (map-get? farmer-profiles { farmer: caller })
+      existing-profile (map-set farmer-profiles
+        { farmer: caller }
+        (merge existing-profile { total-plots: (+ (get total-plots existing-profile) u1) })
+      )
+      (map-set farmer-profiles
+        { farmer: caller }
+        {
+          total-plots: u1,
+          total-readings: u0,
+          organic-plots: u0,
+          reputation-score: u100,
+          total-tokens-earned: u0
+        }
+      )
+    )
+    (let ((current-plots (get plot-ids (default-to { plot-ids: (list) } (map-get? farmer-plots { farmer: caller })))))
+      (asserts! (< (len current-plots) u100) ERR-INVALID-DATA)
+      (map-set farmer-plots { farmer: caller } { plot-ids: (unwrap! (as-max-len? (append current-plots plot-id) u100) ERR-INVALID-DATA) })
+    )
+    (unwrap! (ft-mint? soil-health-token u100 caller) ERR-INVALID-DATA)
+    {
+      caller: caller,
+      plot-ids: (unwrap! (as-max-len? (append (get plot-ids acc) plot-id) u10) ERR-INVALID-DATA),
+      current-id: plot-id
+    }
+  )
+)
+
+(define-public (record-soil-data
   (plot-id uint)
   (ph-level uint)
   (nitrogen-ppm uint)
@@ -232,40 +303,51 @@
       (plot-info (unwrap! (map-get? plots { plot-id: plot-id }) ERR-PLOT-NOT-FOUND))
       (caller tx-sender)
     )
-    
-    (asserts! (is-eq (get owner plot-info) caller) ERR-NOT-PLOT-OWNER)
-    
-    (map-set plots 
-      { plot-id: plot-id }
-      (merge plot-info { owner: new-owner })
-    )
-    
-    (match (map-get? farmer-profiles { farmer: caller })
-      old-profile (map-set farmer-profiles 
-        { farmer: caller }
-        (merge old-profile { total-plots: (- (get total-plots old-profile) u1) })
+    (begin
+      (asserts! (is-eq (get owner plot-info) caller) ERR-NOT-PLOT-OWNER)
+
+      (map-set plots
+        { plot-id: plot-id }
+        (merge plot-info { owner: new-owner })
       )
-      false
-    )
-    
-    (match (map-get? farmer-profiles { farmer: new-owner })
-      new-profile (map-set farmer-profiles 
-        { farmer: new-owner }
-        (merge new-profile { total-plots: (+ (get total-plots new-profile) u1) })
+
+      (match (map-get? farmer-profiles { farmer: caller })
+        old-profile (map-set farmer-profiles
+          { farmer: caller }
+          (merge old-profile { total-plots: (- (get total-plots old-profile) u1) })
+        )
+        true
       )
-      (map-set farmer-profiles 
-        { farmer: new-owner }
-        {
-          total-plots: u1,
-          total-readings: u0,
-          organic-plots: u0,
-          reputation-score: u100,
-          total-tokens-earned: u0
-        }
+
+      (match (map-get? farmer-profiles { farmer: new-owner })
+        new-profile (map-set farmer-profiles
+          { farmer: new-owner }
+          (merge new-profile { total-plots: (+ (get total-plots new-profile) u1) })
+        )
+        (begin
+          (map-set farmer-profiles
+            { farmer: new-owner }
+            {
+              total-plots: u1,
+              total-readings: u0,
+              organic-plots: u0,
+              reputation-score: u100,
+              total-tokens-earned: u0
+            }
+          )
+          (let ((new-plots (get plot-ids (default-to { plot-ids: (list) } (map-get? farmer-plots { farmer: new-owner })))))
+            (asserts! (< (len new-plots) u100) ERR-INVALID-DATA)
+            (map-set farmer-plots { farmer: new-owner } { plot-ids: (unwrap! (as-max-len? (append new-plots plot-id) u100) ERR-INVALID-DATA) })
+          )
+        )
       )
+
+      (let ((old-plots (get plot-ids (default-to { plot-ids: (list) } (map-get? farmer-plots { farmer: caller })))))
+        (map-set farmer-plots { farmer: caller } { plot-ids: (filter (lambda (id) (not (is-eq id plot-id))) old-plots) })
+      )
+
+      (ok true)
     )
-    
-    (ok true)
   )
 )
 
@@ -274,6 +356,13 @@
     (asserts! (is-eq tx-sender CONTRACT-OWNER) ERR-NOT-AUTHORIZED)
     (var-set token-reward-per-reading reading-reward)
     (var-set organic-practice-bonus organic-bonus)
+    (ok true)
+  )
+)
+(define-public (transfer-tokens (amount uint) (to principal))
+  (begin
+    (asserts! (> amount u0) ERR-INVALID-DATA)
+    (try! (ft-transfer? soil-health-token amount tx-sender to))
     (ok true)
   )
 )
